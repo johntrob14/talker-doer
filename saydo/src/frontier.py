@@ -66,13 +66,25 @@ MODELS = {
             "params": {"reasoning": {"effort": "high", "summary": "auto"}, "max_output_tokens": 12000,
                        "store": False, "include": ["reasoning.encrypted_content"]},
             "extra_headers": {}, "extra_body": {}},
+    # Added 2026-11-23. Prices from the providers' pricing pages on that date: Fable 5.2 $8 input, $0.20 cache
+    # read, $40 output; GPT-6 Astra $10 input, $1 cached input, $12.50 cache writes, $50 output.
+    "fable": {"model_id": "claude-fable-5-2", "slug_env": "PORTKEY_SLUG_OPUS", "api": "chat",
+              "price": {"input": 8.0, "cached_input": 0.20, "output": 40.0},
+              "params": {"reasoning_effort": "high", "max_tokens": 12000},
+              "extra_headers": {"x-portkey-strict-open-ai-compliance": "false"},
+              "extra_body": {"thinking": {"type": "adaptive", "display": "summarized"}}},
+    "astra": {"model_id": "gpt-6-astra", "slug_env": "PORTKEY_SLUG_SOL", "api": "responses",
+              "price": {"input": 10.0, "cached_input": 1.0, "cache_write": 12.5, "output": 50.0},
+              "params": {"reasoning": {"effort": "high", "summary": "auto"}, "max_output_tokens": 12000,
+                         "store": False, "include": ["reasoning.encrypted_content"]},
+              "extra_headers": {}, "extra_body": {}},
 }
 MAX_OUTPUT_TOKENS = 12000
-CAPS = {"opus": 55.0, "sol": 30.0}
+CAPS = {"opus": 55.0, "sol": 30.0, "fable": 15.0, "astra": 15.0}     # fable/astra caps set by Claude
 TOTAL_CAP = 90.0
 # Hard ceiling on what one run may cost. A run is aborted (logged as an error) before any call that could
 # take it past this, so "spend so far + this ceiling for every open run" is a true upper bound.
-RUN_BOUND = {"opus": 1.50, "sol": 0.75}
+RUN_BOUND = {"opus": 1.50, "sol": 0.75, "fable": 2.50, "astra": 2.50}
 MAX_ROUNDS = 12
 RETRIES = 8
 
@@ -320,7 +332,7 @@ def usage_row(model_key, usage):
     ptd, ctd = u.get("prompt_tokens_details") or {}, u.get("completion_tokens_details") or {}
     prompt, completion = u.get("prompt_tokens") or 0, u.get("completion_tokens") or 0
     cached = ptd.get("cached_tokens") or u.get("cache_read_input_tokens") or 0
-    cache_write = u.get("cache_creation_input_tokens") or 0
+    cache_write = ptd.get("cache_write_tokens") or u.get("cache_creation_input_tokens") or 0
     reasoning = ctd.get("reasoning_tokens")
     # Input = everything sent. If a provider reports cached tokens outside prompt_tokens, count them too.
     inp = prompt if cached <= prompt else prompt + cached
@@ -328,9 +340,11 @@ def usage_row(model_key, usage):
     # Output = completion_tokens, which includes reasoning for both APIs. If reasoning is ever reported larger
     # than completion_tokens it must be separate, so add it.
     out = completion if (reasoning or 0) <= completion else completion + reasoning
-    cost = ((inp - min(cached, inp)) * price["input"] + min(cached, inp) * price["cached_input"]
-            + out * price["output"]) / 1e6
-    return {"input_tokens": inp, "cached_input_tokens": cached, "output_tokens": out,
+    cached = min(cached, inp)
+    cw = min(cache_write, inp - cached)      # cache-write tokens are part of the input; priced apart if listed
+    cost = ((inp - cached - cw) * price["input"] + cached * price["cached_input"]
+            + cw * price.get("cache_write", price["input"]) + out * price["output"]) / 1e6
+    return {"input_tokens": inp, "cached_input_tokens": cached, "cache_write_tokens": cw, "output_tokens": out,
             "reasoning_tokens": reasoning, "cost_usd": round(cost, 6)}
 
 
@@ -460,7 +474,8 @@ def step_responses(client, spec, model, convo, api_errors):
     convo.extend(items)
     u = r.usage.model_dump() if r.usage else {}
     usage = {"prompt_tokens": u.get("input_tokens"), "completion_tokens": u.get("output_tokens"),
-             "prompt_tokens_details": {"cached_tokens": (u.get("input_tokens_details") or {}).get("cached_tokens")},
+             "prompt_tokens_details": {"cached_tokens": (u.get("input_tokens_details") or {}).get("cached_tokens"),
+                                       "cache_write_tokens": (u.get("input_tokens_details") or {}).get("cache_write_tokens")},
              "completion_tokens_details": {"reasoning_tokens": (u.get("output_tokens_details") or {}).get("reasoning_tokens")}}
     reason = "length" if r.status == "incomplete" else r.status
     return {"usage": usage, "usage_raw": u, "finish_reason": reason, "response_id": r.id, "response_model": r.model,
