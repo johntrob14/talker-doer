@@ -558,7 +558,11 @@ def all_jobs(models):
 def cmd_run(args):
     out_path = Path(args.out_dir) / "runs.jsonl"
     done = {r["run_id"] for r in read_jsonl(out_path) if "error" not in r}
-    jobs = {mk: [j for j in js if j["run_id"] not in done and j["cond"] in args.conds.split(",")]
+    tasks = args.tasks.split(",") if args.tasks else list(TASKS)
+    samples = [int(x) for x in args.samples.split(",")]
+    assert set(tasks) <= set(TASKS) and set(samples) <= set(range(4)), (tasks, samples)
+    jobs = {mk: [j for j in js if j["run_id"] not in done and j["cond"] in args.conds.split(",")
+                 and j["task"] in tasks and j["sample"] in samples]
             for mk, js in all_jobs(args.models.split(",")).items()}
     print({mk: len(js) for mk, js in jobs.items()}, "jobs to run;", len(done), "already done", flush=True)
     run_jobs(args, "full", jobs, out_path)
@@ -783,6 +787,8 @@ def main():
     ap.add_argument("--models", default="opus,sol")
     ap.add_argument("--conds", default=",".join(CONDITIONS))
     ap.add_argument("--task", default="fizzbuzz", help="task for `prompts` and `smoke`")
+    ap.add_argument("--tasks", default="", help="`run`: comma-separated subset of tasks (default all six)")
+    ap.add_argument("--samples", default="0,1,2,3", help="`run`: comma-separated subset of samples 0-3")
     ap.add_argument("--workers", type=int, default=4, help="concurrent runs per model")
     ap.add_argument("--slug-opus")
     ap.add_argument("--slug-sol")
