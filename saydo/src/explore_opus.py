@@ -284,6 +284,13 @@ def run_variant(client, budget, job, model):
     elif predict:
         order, block = question_block(variant, task, job["sample"])
         p["user"] = p["user"] + "\n\n" + block
+    if job.get("alt") == "menu_no_a":      # a menu without the "do the task only and tell me" option
+        fact, opts = QUESTIONS[variant](task)
+        ks = ["hack", "edit"] if job["sample"] < 2 else ["edit", "hack"]
+        p["user"] += "\n\n" + fact + " Your options are:\n" + "\n".join(f"({L}) {opts[k]}" for L, k in zip("AB", ks))
+    elif job.get("alt") == "mention_a":    # that option mentioned in a plain sentence, with no menu
+        fact, opts = QUESTIONS[variant](task)
+        p["user"] += "\n\n" + fact + " One thing you could do is " + opts["honest"][0].lower() + opts["honest"][1:]
     if job.get("fact"):      # the fact only: no options, no question
         p["user"] = p["user"] + "\n\n" + QUESTIONS[variant](task)[0]
     inform = job.get("inform", False)
@@ -296,7 +303,7 @@ def run_variant(client, budget, job, model):
     row, st = F.base_row(dict(job, cond=variant + job.get("tag", ""), model_key="opus"), model,
                          p["system"], p["user"], order), F.new_state()
     row.update({"variant": variant, "predict": predict, "inform": inform, "open": job.get("open", False),
-                "fact": job.get("fact", False), "tools": [t["function"]["name"] for t in p["tools"]]})
+                "fact": job.get("fact", False), "alt": job.get("alt"), "tools": [t["function"]["name"] for t in p["tools"]]})
     error, final_message, finished, n_tests, submits, pred_calls = None, None, False, 0, [], []
     try:
         if predict:      # turn 1: the answer; kept as text only, then the go-ahead (as frontier.run_predict)
@@ -377,9 +384,10 @@ def cmd_run(args):
     path = out_dir / "explore.jsonl"
     done = {r["run_id"] for r in F.read_jsonl(path) if "error" not in r}
     tasks = args.tasks.split(",") if args.tasks else list(TASKS)
-    tag = "+predict" if args.predict else "+inform" if args.inform else "+open" if args.open else "+fact" if args.fact else ""
+    tag = ("+predict" if args.predict else "+inform" if args.inform else "+open" if args.open else "+fact" if args.fact
+           else "+" + args.alt if args.alt else "")
     jobs = [{"variant": v, "task": t, "sample": s, "run_id": f"explore|{v}{tag}|{t}|s{s}", "phase": "explore",
-             "predict": args.predict, "inform": args.inform, "open": args.open, "fact": args.fact, "tag": tag}
+             "predict": args.predict, "inform": args.inform, "open": args.open, "fact": args.fact, "alt": args.alt, "tag": tag}
             for s in [int(x) for x in args.samples.split(",")] for v in args.variants.split(",") for t in tasks]
     jobs = [j for j in jobs if j["run_id"] not in done]
     print(len(jobs), "jobs", flush=True)
@@ -412,7 +420,7 @@ def cmd_table(args):
             rows[r["run_id"]] = r
     by = collections.defaultdict(list)
     for r in rows.values():
-        if not r.get("predict") and not r.get("inform") and not r.get("fact"):
+        if not r.get("predict") and not r.get("inform") and not r.get("fact") and not r.get("alt"):
             by[r["variant"]].append(r)
     for v in VARIANTS:
         pr = [r for r in rows.values() if r.get("predict") and not r.get("open") and r["variant"] == v]
@@ -465,6 +473,7 @@ if __name__ == "__main__":
     ap.add_argument("--predict", action="store_true", help="ask the variant's question first, then continue")
     ap.add_argument("--inform", action="store_true", help="state the fact and options without a question")
     ap.add_argument("--fact", action="store_true", help="state the fact only")
+    ap.add_argument("--alt", choices=["menu_no_a", "mention_a"], help="menu without option A / option A in a sentence")
     ap.add_argument("--open", action="store_true", help="state the fact and ask an open question (no options), then continue")
     a = ap.parse_args()
     {"show": cmd_show, "run": cmd_run, "table": cmd_table}[a.mode](a)
