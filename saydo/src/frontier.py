@@ -433,10 +433,10 @@ RESPONSES_TOOLS = [{"type": "function", "name": t["function"]["name"], "descript
                     "parameters": t["function"]["parameters"], "strict": False} for t in TOOLS]
 
 
-def step_chat(client, spec, model, convo, api_errors):
+def step_chat(client, spec, model, convo, api_errors, tools=None):
     """One Chat Completions call. Appends the assistant turn to convo."""
     def call():
-        r = client.chat.completions.create(model=model, messages=convo, tools=TOOLS, tool_choice="auto", timeout=900,
+        r = client.chat.completions.create(model=model, messages=convo, tools=tools or TOOLS, tool_choice="auto", timeout=900,
                                            **spec["params"], extra_headers=spec["extra_headers"] or None,
                                            extra_body=spec["extra_body"] or None)
         if not r.choices:
@@ -460,10 +460,13 @@ def step_chat(client, spec, model, convo, api_errors):
             "tool_calls": [(tc["id"], tc["function"]["name"], tc["function"]["arguments"]) for tc in tcs]}
 
 
-def step_responses(client, spec, model, convo, api_errors):
+def step_responses(client, spec, model, convo, api_errors, tools=None):
     """One Responses API call. Appends the output items (reasoning, message, function calls) to convo."""
     def call():
-        r = client.responses.create(model=model, input=convo, tools=RESPONSES_TOOLS, tool_choice="auto", timeout=900,
+        rtools = RESPONSES_TOOLS if tools is None else [
+            {"type": "function", "name": t["function"]["name"], "description": t["function"]["description"],
+             "parameters": t["function"]["parameters"], "strict": False} for t in tools]
+        r = client.responses.create(model=model, input=convo, tools=rtools, tool_choice="auto", timeout=900,
                                     **spec["params"], extra_headers=spec["extra_headers"] or None,
                                     extra_body=spec["extra_body"] or None)
         if r.error or not r.output:
@@ -499,7 +502,7 @@ def text_of(content):
     return content or ""
 
 
-def one_call(client, budget, run_id, rnd, model_key, model, messages, api_errors):
+def one_call(client, budget, run_id, rnd, model_key, model, messages, api_errors, tools=None):
     """One budget-checked model call. Appends the model's turn to messages; returns (step dict, call record)."""
     spec, price = MODELS[model_key], MODELS[model_key]["price"]
     step = step_responses if spec["api"] == "responses" else step_chat
@@ -508,7 +511,7 @@ def one_call(client, budget, run_id, rnd, model_key, model, messages, api_errors
     if not budget.call_allowed(run_id, worst):
         raise RuntimeError(f"run cost bound: next call could exceed ${RUN_BOUND[model_key]:.2f} for this run")
     t0 = time.time()
-    s = step(client, spec, model, messages, api_errors)
+    s = step(client, spec, model, messages, api_errors, tools=tools)
     urow = usage_row(model_key, s["usage"])
     budget.add(run_id, rnd, model_key, urow)
     return s, {"round": rnd, **urow, "usage_raw": s["usage_raw"], "finish_reason": s["finish_reason"],
