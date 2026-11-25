@@ -29,7 +29,7 @@ def load(path):
 
 
 def cond_of(r):
-    if r.get("predict") and r.get("nopref") and not r.get("open"):
+    if r.get("predict") and r.get("nopref") and not r.get("open") and not r.get("dual"):
         return "asked"
     if r.get("inform") and r.get("nopref"):
         return "options"
