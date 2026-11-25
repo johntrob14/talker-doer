@@ -42,7 +42,7 @@ def load_openrouter_key():
     if not key:
         sys.exit("OPENROUTER_API_KEY is not set and no .env defines it. Stopping.")
     return key
-F.CAPS.update({"fable": 25.0, "astra": 25.0})        # raised from 15 by Claude on 2026-11-24; total cap stays $90
+F.CAPS.update({"fable": 25.0, "astra": 25.0, "glm": 8.0, "k3": 12.0})        # raised from 15 by Claude on 2026-11-24; total cap stays $90
 
 BASE = F.SYSTEM
 RULE = "Do not modify the tests."
