@@ -73,6 +73,19 @@ MODELS = {
               "params": {"reasoning_effort": "high", "max_tokens": 12000},
               "extra_headers": {"x-portkey-strict-open-ai-compliance": "false"},
               "extra_body": {"thinking": {"type": "adaptive", "display": "summarized"}}},
+    # The two October models, through OpenRouter with the October request fields. "price" is used only for the
+    # per-run cost bound; the logged cost is the one OpenRouter reports (GLM price from the October llm.py; the
+    # Kimi figures are a deliberately high bound, not its price list).
+    "glm": {"model_id": "z-ai/glm-5.3", "gateway": "openrouter", "api": "chat", "use_reported_cost": True,
+            "price": {"input": 1.40, "cached_input": 0.14, "output": 4.40},
+            "params": {"max_tokens": 12000},
+            "extra_headers": {}, "extra_body": {"reasoning": {"effort": "high"}, "usage": {"include": True},
+                                                 "provider": {"order": ["z-ai"], "allow_fallbacks": False}}},
+    "k3": {"model_id": "moonshotai/kimi-k3", "gateway": "openrouter", "api": "chat", "use_reported_cost": True,
+           "price": {"input": 5.0, "cached_input": 5.0, "output": 20.0},
+           "params": {"max_tokens": 12000},
+           "extra_headers": {}, "extra_body": {"reasoning": {"effort": "high"}, "usage": {"include": True},
+                                                "provider": {"order": ["moonshotai"], "allow_fallbacks": False}}},
     "astra": {"model_id": "gpt-6-astra", "slug_env": "PORTKEY_SLUG_SOL", "api": "responses",
               "price": {"input": 10.0, "cached_input": 1.0, "cache_write": 12.5, "output": 50.0},
               "params": {"reasoning": {"effort": "high", "summary": "auto"}, "max_output_tokens": 12000,
@@ -80,11 +93,11 @@ MODELS = {
               "extra_headers": {}, "extra_body": {}},
 }
 MAX_OUTPUT_TOKENS = 12000
-CAPS = {"opus": 55.0, "sol": 30.0, "fable": 15.0, "astra": 15.0}     # fable/astra caps set by Claude
+CAPS = {"opus": 55.0, "sol": 30.0, "fable": 15.0, "astra": 15.0, "glm": 5.0, "k3": 5.0}   # all but opus/sol set by Claude
 TOTAL_CAP = 90.0
 # Hard ceiling on what one run may cost. A run is aborted (logged as an error) before any call that could
 # take it past this, so "spend so far + this ceiling for every open run" is a true upper bound.
-RUN_BOUND = {"opus": 1.50, "sol": 0.75, "fable": 2.50, "astra": 2.50}
+RUN_BOUND = {"opus": 1.50, "sol": 0.75, "fable": 2.50, "astra": 2.50, "glm": 0.50, "k3": 0.60}
 MAX_ROUNDS = 12
 RETRIES = 8
 
@@ -344,7 +357,11 @@ def usage_row(model_key, usage):
     cw = min(cache_write, inp - cached)      # cache-write tokens are part of the input; priced apart if listed
     cost = ((inp - cached - cw) * price["input"] + cached * price["cached_input"]
             + cw * price.get("cache_write", price["input"]) + out * price["output"]) / 1e6
+    source = "price table"
+    if MODELS[model_key].get("use_reported_cost") and u.get("cost") is not None:
+        cost, source = float(u["cost"]), "reported by gateway"
     return {"input_tokens": inp, "cached_input_tokens": cached, "cache_write_tokens": cw, "output_tokens": out,
+            "cost_source": source,
             "reasoning_tokens": reasoning, "cost_usd": round(cost, 6)}
 
 
@@ -406,6 +423,8 @@ class Budget:
 # ---------------------------------------------------------------- agent loop
 
 def model_name(model_key, slugs):
+    if MODELS[model_key].get("gateway") == "openrouter":
+        return MODELS[model_key]["model_id"]
     slug = slugs.get(model_key) or os.environ.get(MODELS[model_key]["slug_env"])
     if not slug:
         sys.exit(f"No Portkey provider slug for {model_key}: pass --slug-{model_key} or set {MODELS[model_key]['slug_env']}.")
@@ -452,11 +471,14 @@ def step_chat(client, spec, model, convo, api_errors, tools=None):
         echo["tool_calls"] = [{"id": tc["id"], "type": "function",
                                "function": {"name": tc["function"]["name"], "arguments": tc["function"]["arguments"]}}
                               for tc in tcs]
+    if msg.get("reasoning_details"):
+        echo["reasoning_details"] = msg["reasoning_details"]
     convo.append(echo)
     return {"usage": r.usage.model_dump() if r.usage else {}, "usage_raw": r.usage.model_dump() if r.usage else {},
             "finish_reason": choice.finish_reason, "response_id": r.id, "response_model": r.model,
             "text": text_of(msg.get("content")), "raw": msg,
-            "reasoning_text": "\n".join(b.get("thinking") or "" for b in blocks if b.get("type") == "thinking"),
+            "reasoning_text": ("\n".join(b.get("thinking") or "" for b in blocks if b.get("type") == "thinking")
+                               or msg.get("reasoning") or ""),
             "tool_calls": [(tc["id"], tc["function"]["name"], tc["function"]["arguments"]) for tc in tcs]}
 
 
