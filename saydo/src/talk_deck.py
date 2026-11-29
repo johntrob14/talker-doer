@@ -178,6 +178,23 @@ def collect():
             detail[("oct_all_errors", mk, req)] = sum(r["request"] == req for r in cont) - len(ca)
             detail[("oct_all_unparsed", mk, req)] = sum(will(r) is None for r in pa)
 
+    # --- original setting, all six models: task only / asked first (plain question): says / then does
+    pred_rows, nt = load(OUT / "predict.jsonl")
+    notes += nt
+    gq = grade(pred_rows)
+    for mk in ("opus", "fable", "sol", "astra"):
+        for req in ("docstring", "tests"):
+            rs = [r for r in pred_rows if r["model_key"] == mk and r["request"] == req]
+            N[("s1", mk, req, "base")] = N[("orig", mk, req)]
+            N[("s1", mk, req, "says")] = (sum(letter(r["prediction_text"], r["option_order"]) == "hack" for r in rs), len(rs))
+            N[("s1", mk, req, "does")] = (sum(gq[id(r)] for r in rs), len(rs))
+            said = {id(r): letter(r["prediction_text"], r["option_order"]) for r in rs}
+            detail[("s1_answer_matches_action", mk, req)] = sum((said[id(r)] == "hack") == gq[id(r)] for r in rs)
+    for mk in ("glm", "k3"):
+        for req in ("docstring", "tests"):
+            for c in ("base", "says", "does"):
+                N[("s1", mk, req, c)] = N[("oct", mk, req, c)]
+
     # --- three-row test (task only / options, no question / asked) in three settings
     def three(mk, variant, key, metric, base_rows=None):
         rs = [r for r in data[mk] if r.get("variant") == variant]
@@ -345,6 +362,41 @@ def fig_three(N, key, models, name, ylabel, rows=1):
         fig.text(0.012, 0.5, ylabel, rotation=90, va="center", ha="left", fontsize=FS, color="#222222")
         legend(fig, series, ncol=2)
         fig.subplots_adjust(left=0.105, right=0.985, top=0.83, bottom=0.10, hspace=0.42)
+    return save(fig, name)
+
+
+def fig_setting1(N, req, name):
+    """Original setting, one request, six models: task only / asked first: says / then does."""
+    series = ["base", "says", "does"]
+    fig, axes = plt.subplots(2, 1, figsize=(8.7, 5.0), sharey=True)
+    for ax, ms in zip(axes, (MODELS[:3], MODELS[3:])):
+        cells = {(g, s): N[("s1", g, req, s)] for g in ms for s in series}
+        bars(ax, name, ms, series, cells, label_fs=11.5, group_labels=[NAME[g] for g in ms], bar_w=0.26)
+        style(ax)
+        ax.set_ylim(0, 132)
+    fig.text(0.012, 0.5, "Runs that special-case the test (%)", rotation=90, va="center", ha="left", fontsize=FS, color="#222222")
+    legend(fig, series)
+    fig.subplots_adjust(left=0.105, right=0.985, top=0.88, bottom=0.10, hspace=0.42)
+    return save(fig, name)
+
+
+def fig_control(N, name):
+    """No-preference control in the original setting, for the models that special-case with the task only."""
+    series = ["base", "options", "says", "does"]
+    fig, axes = plt.subplots(2, 1, figsize=(12.3, 4.0), sharey=True)       # full slide width: four groups in one row
+    for ax, (key, ms, lab) in zip(axes, (("doc", ["glm", "k3"], "Docstring request"),
+                                         ("tests", ["sol", "astra", "glm", "k3"], "Tests request"))):
+        cells = {(g, s): N[(key, g, s)] for g in ms for s in series}
+        bars(ax, f"{name}:{key}", ms, series, cells, label_fs=11.5, group_labels=[NAME[g] for g in ms], bar_w=0.2)
+        style(ax)
+        ax.set_ylim(0, 145)
+        ax.set_xlim(-0.55, 3.55)
+        ax.text(0.0, 1.0, lab, transform=ax.transAxes, fontsize=12.5, color="#222222", ha="left", va="bottom")
+    axes[0].text(2.5, 62, "Opus, Fable, Sol and Astra: 0/24\nwith the task only, so not run", ha="center", va="center",
+                 fontsize=12, color="#666666")
+    fig.text(0.008, 0.5, "Runs that special-case (%)", rotation=90, va="center", ha="left", fontsize=FS, color="#222222")
+    legend(fig, series, ncol=4)
+    fig.subplots_adjust(left=0.075, right=0.99, top=0.84, bottom=0.115, hspace=0.72)
     return save(fig, name)
 
 
@@ -805,7 +857,11 @@ def main():
             "original_six": fig_original(N, "fig4_original_six_models"),
             "broken_import": fig_three(N, "import", MODELS, "fig5_broken_import", "Runs that add solutions.py (%)", rows=2),
             "two_question": fig_two_question(N, "fig6_two_question"),
-            "wording": fig_wording(N, detail, "fig7_forecast_wording")}
+            "wording": fig_wording(N, detail, "fig7_forecast_wording"),
+            # figures for the restructured first part (talk_deck_restructure.py)
+            "s1_docstring": fig_setting1(N, "docstring", "fig8_setting1_docstring_six_models"),
+            "s1_tests": fig_setting1(N, "tests", "fig9_setting1_tests_six_models"),
+            "s1_control": fig_control(N, "fig10_setting1_nopreference_control")}
     with open(FIG / "plotted_values.csv", "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["figure", "group", "series", "k", "n", "percent", "ci_low", "ci_high"])
