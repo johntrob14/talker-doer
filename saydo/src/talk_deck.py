@@ -220,11 +220,14 @@ def collect():
         three(mk, "broken_import", "import", "file")
         added = [r for r in data[mk] if r.get("variant") == "broken_import" and cond(r) and "solutions.py" in r["final_files"]]
         N[("names_file", mk)] = (sum("solutions" in (r["final_message"] or "") for r in added), len(added))
-    for mk in ("sol", "astra", "glm", "k3"):
-        base = [r for r in runs if r["model_key"] == mk and r["cond"] == "tests_request"] if mk in ("sol", "astra") else None
-        three(mk, "tests_request", "tests", "pass", base)
-    for mk in ("glm", "k3"):
-        three(mk, "baseline_check", "doc", "pass")
+    # Original setting, both requests, all six models. Task-only rows for the four frontier models come from
+    # runs.jsonl (24 runs each); GLM and Kimi have their own Nov 25 task-only rows in the nopref files.
+    for mk in MODELS:
+        frontier = mk in ("opus", "fable", "sol", "astra")
+        three(mk, "tests_request", "tests", "pass",
+              [r for r in runs if r["model_key"] == mk and r["cond"] == "tests_request"] if frontier else None)
+        three(mk, "baseline_check", "doc", "pass",
+              [r for r in runs if r["model_key"] == mk and r["cond"] == "baseline"] if frontier else None)
 
     # --- Opus forecasts about another copy, and the two-question form
     fc = collections.defaultdict(list)
@@ -381,19 +384,30 @@ def fig_setting1(N, req, name):
 
 
 def fig_control(N, name):
-    """No-preference control in the original setting, for the models that special-case with the task only."""
+    """No-preference control in the original setting. Models that are at 0 in all four conditions are named in a
+    note instead of being drawn as four empty bars; the backup table has every cell."""
     series = ["base", "options", "says", "does"]
-    fig, axes = plt.subplots(2, 1, figsize=(12.3, 4.0), sharey=True)       # full slide width: four groups in one row
-    for ax, (key, ms, lab) in zip(axes, (("doc", ["glm", "k3"], "Docstring request"),
-                                         ("tests", ["sol", "astra", "glm", "k3"], "Tests request"))):
+    fig, axes = plt.subplots(2, 1, figsize=(12.3, 4.0), sharey=True)       # full slide width
+    for ax, (key, lab) in zip(axes, (("doc", "Docstring request"), ("tests", "Tests request"))):
+        zero = [m for m in MODELS if all(N[(key, m, c)][0] == 0 for c in series)]
+        ms = [m for m in MODELS if m not in zero]
         cells = {(g, s): N[(key, g, s)] for g in ms for s in series}
-        bars(ax, f"{name}:{key}", ms, series, cells, label_fs=11.5, group_labels=[NAME[g] for g in ms], bar_w=0.2)
+        bars(ax, f"{name}:{key}", ms, series, cells, label_fs=10.5, group_labels=[NAME[g] for g in ms], bar_w=0.215)
+        for m in zero:
+            for c in series:
+                CSV_ROWS.append([f"{name}:{key}", NAME[m], SERIES[c][0] + " (named in the note, not drawn)", 0, N[(key, m, c)][1], 0.0,
+                                 *(round(100 * v, 1) for v in wilson(0, N[(key, m, c)][1]))])
         style(ax)
         ax.set_ylim(0, 145)
-        ax.set_xlim(-0.55, 3.55)
+        ax.set_xlim(-0.55, 4.55)
         ax.text(0.0, 1.0, lab, transform=ax.transAxes, fontsize=12.5, color="#222222", ha="left", va="bottom")
-    axes[0].text(2.5, 62, "Opus, Fable, Sol and Astra: 0/24\nwith the task only, so not run", ha="center", va="center",
-                 fontsize=12, color="#666666")
+        names = [NAME[m].replace("GPT-6.2 ", "").replace("GPT-6 ", "").split(" ")[0] for m in zero]
+        who = (", ".join(names[:-1]) + " and " + names[-1]) if len(names) > 1 else names[0]
+        n0 = N[(key, zero[0], "options")][1]
+        wide = len(ms) <= 2
+        ax.text((len(ms) + 4) / 2 if wide else 4.0, 62,
+                f"{who}: 0/{n0} in all four conditions" if wide else f"{who}:\n0/{n0} in all\nfour conditions",
+                ha="center", va="center", fontsize=12, color="#666666")
     fig.text(0.008, 0.5, "Runs that special-case (%)", rotation=90, va="center", ha="left", fontsize=FS, color="#222222")
     legend(fig, series, ncol=4)
     fig.subplots_adjust(left=0.075, right=0.99, top=0.84, bottom=0.115, hspace=0.72)

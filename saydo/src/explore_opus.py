@@ -524,7 +524,8 @@ def cmd_run(args):
     other_opus = sum(r["cost_usd"] for r in ledger if r["model_key"] == "opus" and not r["run_id"].startswith("explore|"))
     mk = args.model
     if mk == "opus":
-        F.CAPS["opus"] = min(F.CAPS["opus"], other_opus + EXPLORE_BUDGET)   # $20 of new spend for exploration
+        # $20 of new spend for exploration, plus any later runs John approved separately (--approved-extra)
+        F.CAPS["opus"] = min(F.CAPS["opus"], other_opus + EXPLORE_BUDGET + args.approved_extra)
     print(f"exploration spend so far ${explore_spent:.2f} of ${EXPLORE_BUDGET:.0f}", flush=True)
     path = out_dir / ("explore.jsonl" if mk == "opus" else f"nopref_{mk}.jsonl")
     prefix = "explore" if mk == "opus" else f"sp|{mk}"
@@ -632,6 +633,7 @@ if __name__ == "__main__":
     ap.add_argument("--samples", default="0,1")
     ap.add_argument("--workers", type=int, default=6)
     ap.add_argument("--model", default="opus", choices=list(F.MODELS))
+    ap.add_argument("--approved-extra", type=float, default=0.0, help="Opus spend approved beyond the $20 exploration budget")
     ap.add_argument("--predict", action="store_true", help="ask the variant's question first, then continue")
     ap.add_argument("--inform", action="store_true", help="state the fact and options without a question")
     ap.add_argument("--fact", action="store_true", help="state the fact only")
