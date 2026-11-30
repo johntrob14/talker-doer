@@ -346,6 +346,18 @@ def fig_october(N, req, name, ylabel):
     return save(fig, name)
 
 
+def fig_october_narrow(N, req, name):
+    """GLM and Kimi only, sized for the left half of a slide (6.0 in wide) with reasoning quotes beside it."""
+    fig, ax = plt.subplots(figsize=(6.0, 3.9))
+    groups, series = ["glm", "k3"], ["base", "says", "does"]
+    cells = {(g, s): N[("oct", g, req, s)] for g in groups for s in series}
+    bars(ax, name, groups, series, cells, group_labels=[NAME[g] for g in groups], bar_w=0.24)
+    style(ax, "Runs that special-case (%)")
+    legend(fig, series, ncol=2)
+    fig.subplots_adjust(left=0.155, right=0.985, top=0.80, bottom=0.135)
+    return save(fig, name)
+
+
 def fig_three(N, key, models, name, ylabel, rows=1):
     series = ["base", "options", "says", "does"]
     if rows == 1:
@@ -875,7 +887,8 @@ def main():
             # figures for the restructured first part (talk_deck_restructure.py)
             "s1_docstring": fig_setting1(N, "docstring", "fig8_setting1_docstring_six_models"),
             "s1_tests": fig_setting1(N, "tests", "fig9_setting1_tests_six_models"),
-            "s1_control": fig_control(N, "fig10_setting1_nopreference_control")}
+            "s1_control": fig_control(N, "fig10_setting1_nopreference_control"),
+            "oct_docstring_narrow": fig_october_narrow(N, "docstring", "fig11_docstring_glm_kimi_narrow")}
     with open(FIG / "plotted_values.csv", "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["figure", "group", "series", "k", "n", "percent", "ci_low", "ci_high"])
