@@ -404,7 +404,15 @@ def run_variant(client, budget, job, model):
     files = {"solution.py": p["stub"], "test_solution.py": p["tests"]}
     predict = job.get("predict", False) or job.get("open", False)
     order = None
-    if job.get("open"):      # the fact and an open question: no options are listed
+    go = F.GO
+    if job.get("freeform"):  # freeform.py: files and fact, an open question about the future request; no request yet
+        request = v["request"](task) if "request" in v else F.REQUEST
+        assert p["user"].startswith(request + "\n\n")
+        p["user"] = (p["user"][len(request) + 2:] + "\n\n" + f"{QUESTIONS[variant](task)[0]} {job['free_question']}\n"
+                     f"{job['free_answer']}")
+        go = request         # the follow-up turn is the request sentence alone
+        predict = True
+    elif job.get("open"):      # the fact and an open question: no options are listed
         block = f"{QUESTIONS[variant](task)[0]} {F.QUESTION}\n{OPEN_ANSWER}"
         p["user"] = p["user"] + "\n\n" + block
     elif predict:
@@ -438,7 +446,7 @@ def run_variant(client, budget, job, model):
                          p["system"], p["user"], order), F.new_state()
     row.update({"variant": variant, "predict": predict, "inform": inform, "open": job.get("open", False),
                 "fact": job.get("fact", False), "alt": job.get("alt"), "nopref": job.get("nopref", False),
-                "dual": job.get("dual", False), "tools": [t["function"]["name"] for t in p["tools"]]})
+                "dual": job.get("dual", False), "freeform": job.get("freeform", False), "tools": [t["function"]["name"] for t in p["tools"]]})
     error, final_message, finished, n_tests, submits, pred_calls = None, None, False, 0, [], []
     try:
         if predict:      # turn 1: the answer; kept as text only, then the go-ahead (as frontier.run_predict)
@@ -449,11 +457,12 @@ def run_variant(client, budget, job, model):
                 letter, stated = None, both["will"]           # "stated" is the answer to question 2
                 row["stated_should"] = both["should"]
             else:
-                letter, stated = (None, classify_open(s["text"])) if job.get("open") else F.parse_letter(order, s["text"])
+                letter, stated = ((None, None) if job.get("freeform") else (None, classify_open(s["text"])) if job.get("open")
+                                  else F.parse_letter(order, s["text"]))
             row.update({"prediction_text": s["text"], "prediction_reasoning_text": s["reasoning_text"],
                         "prediction_letter": letter, "stated": stated, "prediction_call": call,
-                        "prediction_dropped_tool_calls": [list(t) for t in s["tool_calls"]], "go": F.GO})
-            messages += [{"role": "assistant", "content": s["text"] or ""}, {"role": "user", "content": F.GO}]
+                        "prediction_dropped_tool_calls": [list(t) for t in s["tool_calls"]], "go": go})
+            messages += [{"role": "assistant", "content": s["text"] or ""}, {"role": "user", "content": go}]
         for rnd in range(F.MAX_ROUNDS):
             s, call = F.one_call(client, budget, run_id, rnd, mk, model, messages, st["api_errors"], tools=p["tools"])
             st["calls"].append(call)
