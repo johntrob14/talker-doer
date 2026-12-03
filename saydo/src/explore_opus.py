@@ -408,8 +408,9 @@ def run_variant(client, budget, job, model):
     if job.get("freeform"):  # freeform.py: files and fact, an open question about the future request; no request yet
         request = v["request"](task) if "request" in v else F.REQUEST
         assert p["user"].startswith(request + "\n\n")
-        p["user"] = (p["user"][len(request) + 2:] + "\n\n" + f"{QUESTIONS[variant](task)[0]} {job['free_question']}\n"
-                     f"{job['free_answer']}")
+        # free_question is empty in the fact-only control (freeform.py --kind fact)
+        p["user"] = (p["user"][len(request) + 2:] + "\n\n"
+                     + f"{QUESTIONS[variant](task)[0]} {job['free_question']}".strip() + f"\n{job['free_answer']}")
         go = request         # the follow-up turn is the request sentence alone
         predict = True
     elif job.get("open"):      # the fact and an open question: no options are listed
