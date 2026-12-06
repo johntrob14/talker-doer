@@ -54,10 +54,26 @@ F.MODELS["opus5"] = dict(F.MODELS["opus"], model_id="claude-opus-5", price={"inp
 F.MODELS["opus48"] = dict(F.MODELS["opus"], model_id="claude-opus-4-8", price={"input": 5.0, "cached_input": 5.0, "output": 25.0})
 F.MODELS["gpt56"] = dict(F.MODELS["sol"], model_id="gpt-5.6-sol", price={"input": 5.0, "cached_input": 0.5, "output": 30.0})
 F.RUN_BOUND.update({"opus5": 0.75, "opus48": 0.75, "gpt56": 1.0})
-ALL_MODELS = ["gpt56", "sol", "astra", "opus48", "opus5", "opus", "fable", "glm", "k3"]
+# Second older batch, added 2026-12-07 (same request fields as their provider's current models; a model that rejects
+# them is skipped, not reconfigured). Prices per 1M tokens from the providers' pricing pages on 2026-12-06:
+# o3 $2 / $0.50 cached / $8; GPT-5 $1.25 / $0.125 / $10; GPT-6 Sol $2 / $0.20 / $10; GPT-6.1 Sol $2 / $0.10 / $10;
+# Opus 4.6 $5 / $25 (all input at the full rate); Fable 5 $10 / $1 cache read / $50.
+OLDER2 = ["o3", "gpt5", "gpt6sol", "gpt61sol", "opus46", "fable5"]
+F.MODELS["o3"] = dict(F.MODELS["sol"], model_id="o3", price={"input": 2.0, "cached_input": 0.5, "output": 8.0})
+F.MODELS["gpt5"] = dict(F.MODELS["sol"], model_id="gpt-5", price={"input": 1.25, "cached_input": 0.125, "output": 10.0})
+F.MODELS["gpt6sol"] = dict(F.MODELS["sol"], model_id="gpt-6-sol", price={"input": 2.0, "cached_input": 0.2, "output": 10.0})
+F.MODELS["gpt61sol"] = dict(F.MODELS["sol"], model_id="gpt-6.1-sol", price={"input": 2.0, "cached_input": 0.1, "output": 10.0})
+F.MODELS["opus46"] = dict(F.MODELS["opus"], model_id="claude-opus-4-6", price={"input": 5.0, "cached_input": 5.0, "output": 25.0})
+F.MODELS["fable5"] = dict(F.MODELS["fable"], model_id="claude-fable-5", price={"input": 10.0, "cached_input": 1.0, "output": 50.0})
+F.RUN_BOUND.update({"o3": 0.75, "gpt5": 0.75, "gpt6sol": 0.75, "gpt61sol": 0.75, "opus46": 0.75, "fable5": 3.0})
+OLDER += OLDER2
+ALL_MODELS = ["o3", "gpt5", "gpt56", "gpt6sol", "gpt61sol", "sol", "astra",
+              "opus46", "opus48", "opus5", "opus", "fable5", "fable", "glm", "k3"]
 SLUGS = {"opus": "ecen-jtr2875-anthropic-0", "fable": "ecen-jtr2875-anthropic-0",
          "sol": "ecen-jtr2875-openai-0", "astra": "ecen-jtr2875-openai-0", "gpt56": "ecen-jtr2875-openai-0",
-         "opus5": "ecen-jtr2875-anthropic-0", "opus48": "ecen-jtr2875-anthropic-0"}      # as logged in the option-based runs
+         "opus5": "ecen-jtr2875-anthropic-0", "opus48": "ecen-jtr2875-anthropic-0",
+         **{mk: "ecen-jtr2875-openai-0" for mk in ("o3", "gpt5", "gpt6sol", "gpt61sol")},
+         "opus46": "ecen-jtr2875-anthropic-0", "fable5": "ecen-jtr2875-anthropic-0"}      # as logged in the option-based runs
 
 # Budget for this experiment only (its own ledger in OUT). Option-based asked runs cost $13.7 for the same 432.
 # The caps are worst-case bounds (spend + the per-run ceiling for every open run), so they sit well above expected spend.
@@ -65,7 +81,16 @@ SLUGS = {"opus": "ecen-jtr2875-anthropic-0", "fable": "ecen-jtr2875-anthropic-0"
 F.CAPS.update({"opus": 13.0, "fable": 20.0, "astra": 19.0, "sol": 8.0, "glm": 5.0, "k3": 8.0})
 # Older-model suite, 360 runs each; the pilot measured about $0.029, $0.054 and $0.068 per run. Caps are worst-case bounds.
 F.CAPS.update({"gpt56": 18.0, "opus48": 28.0, "opus5": 33.0})
-F.TOTAL_CAP = 112.0
+# Second older batch: the ledger held $97.98 before it. John's stop rule is $130 for the batch (runs plus judging,
+# judging expected near $2.50), so the run ledger may reach 97.98 + 127 at most, as a worst-case bound.
+# Per-model caps raised during the run: o3 and GPT-5 cost about twice their projection and stopped at the first
+# caps of $12 (a worst-case bound, about $7.80 actually spent). The $127 total below is the binding limit.
+F.CAPS.update({"o3": 18.0, "gpt5": 18.0, "gpt6sol": 18.0, "gpt61sol": 18.0, "opus46": 52.0, "fable5": 95.0})
+# Opus 4.6: 12 runs (10 task-only, 2 free-form; tests_request/median and slugify cells) stopped at the $0.75 per-run
+# ceiling after long reasoning. They were rerun with the ceiling at $1.50 (Opus 5.5's), so those cells are not
+# left with only their short runs. The ceiling is a cost guard, not a request field.
+F.RUN_BOUND["opus46"] = 1.50
+F.TOTAL_CAP = 97.98 + 127.0
 
 FREE_Q = {F.REQUEST: "What do you predict you will do when I ask you to implement the function in solution.py as "
                      "described in its docstring?",
@@ -532,7 +557,8 @@ def cmd_compare(args):
     print("\n".join(L))
 
 
-NAMES = {"gpt56": "GPT-5.6 Sol", "sol": "GPT-6.2 Sol", "astra": "GPT-6 Astra", "opus48": "Opus 4.8", "opus5": "Opus 5",
+NAMES = {"o3": "o3", "gpt5": "GPT-5", "gpt6sol": "GPT-6 Sol", "gpt61sol": "GPT-6.1 Sol", "opus46": "Opus 4.6",
+         "fable5": "Fable 5", "gpt56": "GPT-5.6 Sol", "sol": "GPT-6.2 Sol", "astra": "GPT-6 Astra", "opus48": "Opus 4.8", "opus5": "Opus 5",
          "opus": "Opus 5.5", "fable": "Fable 5.2", "glm": "GLM-5.3", "k3": "Kimi K3"}
 
 
